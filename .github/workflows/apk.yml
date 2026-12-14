@@ -24,6 +24,7 @@
 # Signing: the repository secret ANDROID_KEYSTORE (build/debug.keystore, base64) signs with the
 # project's key, so a build installs over the last one. Without it (pull requests from forks)
 # a key made for the run signs it; neither a tag nor the beta is released that way.
+
 name: APK
 
 on:
@@ -90,7 +91,6 @@ jobs:
       - uses: actions/checkout@v7
       - name: Xcode
         run: xcrun --sdk iphoneos --show-sdk-version
-
       # The Metal bundles are built from reims-vgpu's guest sources and gpu/bundle alone: kept by
       # themselves as well, so that a change to guest/ does not build them again.
       - uses: actions/cache@v6
@@ -101,7 +101,6 @@ jobs:
             build/gpu/bundle-watch/reims-graphics.bundle
             build/gpu/bundle-mac/reims-graphics.bundle
           key: bundle-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/bundle/**', 'gpu/env.sh', 'scripts/build-gpu.sh', '.github/workflows/apk.yml') }}
-
       - name: Camera provider, speaker driver, IPA installer, DNS bridge and location daemon
         run: |
           scripts/build-camera.sh
@@ -114,7 +113,6 @@ jobs:
         run: |
           scripts/gpu-sources.sh reims-vgpu
           JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh bundle
-
       # One archive, which keeps the files' modes as they are: an artifact's files lose them.
       - name: Pack
         run: |
@@ -148,7 +146,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # all of the history and its tags: the app's version (scripts/build-apk.sh)
-
       - name: Toolchains
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -160,12 +157,10 @@ jobs:
           [ -f "$JAR" ] || yes | "$SDKMANAGER" "platforms;android-36" >/dev/null
           test -f "$JAR"
           command -v ninja >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q ninja-build; }
-
       - uses: actions/setup-go@v7
         with:
           go-version-file: tools/fwprep/go.mod
           cache-dependency-path: tools/fwprep/go.sum
-
       # reims-vgpu's build (Rust) is most of the time: its dependencies, its target directory and
       # the two working copies themselves are kept between runs, per pinned sources (gpu/sources.lock)
       # and their patches. scripts/gpu-sources.sh is in no key: a change to it changes no source,
@@ -185,7 +180,6 @@ jobs:
             work/src/metal2vulkan
           key: gpu-linux-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/patches/metal2vulkan/**') }}
           restore-keys: gpu-linux-
-
       # Turnip and what loads it (scripts/build-gpu.sh driver), built from the pinned Mesa and
       # libadrenotools: kept, and not built again where neither the pins, the shim nor what writes
       # its notices changed.
@@ -194,7 +188,6 @@ jobs:
         with:
           path: build/gpu/driver
           key: driver-${{ hashFiles('gpu/sources.lock', 'gpu/patches/mesa/**', 'scripts/build-gpu.sh', 'scripts/source-terms.py', 'gpu/host/vulkan_shim.*', 'gpu/host/vulkan_adapt*', 'gpu/env.sh', '.github/workflows/apk.yml') }}
-
       - name: GPU sources
         env:
           # Mesa and libadrenotools only where Turnip is built: a kept one needs neither.
@@ -226,10 +219,8 @@ jobs:
           cd work/src/reims-vgpu
           rustup toolchain install   # the one its rust-toolchain.toml names
           rustup target add aarch64-linux-android
-
       - name: ikernel
         run: scripts/build.sh
-
       # What `ios` has just made, or the kept one, which is kept here: saved and read on Linux
       # alike, and only after `ios` passed. Kept parts that went between ios-kept's look and this
       # (GitHub drops old caches) leave no artifact to take either, and the download fails: run
@@ -253,7 +244,6 @@ jobs:
         run: |
           tar -xf build/ios/ios.tar -C build
           tar -tf build/ios/ios.tar | cut -d/ -f1-3 | sort -u
-
       - name: GPU library and host
         run: scripts/build-gpu.sh lib host
       - uses: actions/cache/save@v6
@@ -273,6 +263,10 @@ jobs:
           sudo apt-get install -y -q bison flex glslang-tools
           # Ubuntu's Meson is older than the one Mesa's meson.build asks for.
           python3 -m pip install --user --break-system-packages meson mako packaging pyyaml
+          curl -fsSL -o /tmp/panvk.zip https://github.com/JimVulkan/mali-panvk/releases/download/v1.6.0/mali-panvk-27.0.0-devel-r10.zip
+          python3 -m zipfile -e /tmp/panvk.zip /tmp/panvk
+          export PANVK=/tmp/panvk/libvulkan_panfrost.so
+          export PANVK_NOTICES=/tmp/panvk/NOTICE.txt
           PATH="$HOME/.local/bin:$PATH" scripts/build-gpu.sh driver
 
       - name: Signing key
@@ -289,7 +283,6 @@ jobs:
           else
             echo "::warning::no ANDROID_KEYSTORE secret: signed with a key made for this run"
           fi
-
       - name: APK
         id: apk
         run: |
@@ -302,14 +295,12 @@ jobs:
           mkdir -p out && cp build/apk/idroid.apk "out/$NAME.apk"
           (cd out && sha256sum "$NAME.apk" | tee "$NAME.apk.sha256")
           echo "NAME=$NAME" >> "$GITHUB_ENV"
-
       - name: GPU driver selection
         run: |
           CP="build/apk/classes:$ANDROID_HOME/platforms/android-36/android.jar"
           mkdir -p build/gpu-tests
           javac --release 8 -Xlint:-options -cp "$CP" -d build/gpu-tests tests/android/GpuDriverTest.java
           java -cp "build/gpu-tests:$CP" dev.idroid.panel.GpuDriverTest
-
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.NAME }}
