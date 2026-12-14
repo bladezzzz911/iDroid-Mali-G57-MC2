@@ -305,9 +305,9 @@ final class Gpu {
      */
     private static List<Driver> drivers(Context c, File home) {
         List<Driver> available = new ArrayList<>();
+        if (hasDriver(c, Driver.PANVK)) available.add(Driver.PANVK);
         available.add(Driver.SYSTEM);
         if (hasDriver(c, Driver.TURNIP)) available.add(Driver.TURNIP);
-        if (hasDriver(c, Driver.PANVK)) available.add(Driver.PANVK);
         if (home != null) {
             String currentStamp = stamp(c);
             if (available.contains(Driver.TURNIP) && preferTurnip(home, currentStamp, Device.current(c))) {
