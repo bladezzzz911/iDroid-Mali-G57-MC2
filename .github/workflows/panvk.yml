@@ -1,0 +1,48 @@
+name: Build Patched PanVK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  panvk:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git curl unzip ninja-build \
+            glslang-tools pkg-config python3-pip python3-mako python3-packaging python3-yaml
+          sudo pip3 install --break-system-packages "meson>=1.4.0"
+          LLVM_VER=""
+          for v in 21 20 19 18; do
+            if apt-cache show "llvm-$v-dev" "libclang-$v-dev" "clang-$v" "libclc-$v-dev" "libllvmspirvlib-$v-dev" >/dev/null 2>&1; then
+              LLVM_VER=$v; break
+            fi
+          done
+          sudo apt-get install -y "llvm-$LLVM_VER-dev" "libclang-$LLVM_VER-dev" \
+            "clang-$LLVM_VER" "libclc-$LLVM_VER-dev" "libllvmspirvlib-$LLVM_VER-dev"
+
+      - name: Download NDK r29
+        run: |
+          curl -sL -o ndk.zip https://dl.google.com/android/repository/android-ndk-r29-linux.zip
+          unzip -q ndk.zip -d ~/ndk
+
+      - name: Clone, patch & build mali-panvk v1.6.0
+        run: |
+          git clone --branch v1.6.0 --depth 1 https://github.com/JimVulkan/mali-panvk.git ~/mali-panvk
+          cd ~/mali-panvk
+          python3 - << 'EOF'
+          p = "src/panfrost/vulkan/panvk_vX_cmd_draw.c"
+          s = open(p).read()
+          old = "   if (dyn_gfx_state_dirty(cmdbuf, INPUT_ATTACHMENT_MAP))\n      prepare_iam_sysvals(cmdbuf, dirty_sysvals);"
+          new = "   if (dyn_gfx_state_dirty(cmdbuf, INPUT_ATTACHMENT_MAP) ||\n       gfx_state_dirty(cmdbuf, RENDER_STATE))\n      prepare_iam_sysvals(cmdbuf, dirty_sysvals);"
+          assert old in s
+          open(p, "w").write(s.replace(old, new, 1))
+          EOF
+          ./build.sh ~/ndk/android-ndk-r29
+
+      - name: Upload libvulkan_panfrost.so
+        uses: actions/upload-artifact@v4
+        with:
+          name: panvk-patched
+          path: ~/mali-panvk/build-android/libvulkan_panfrost.so
