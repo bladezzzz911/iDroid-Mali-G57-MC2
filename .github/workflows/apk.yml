@@ -204,7 +204,6 @@ jobs:
             '
           cp -f "$RUNNER_TEMP/mali-panvk/build-android/libvulkan_panfrost.so" build/panvk/libvulkan_panfrost.so
           cp -f "$RUNNER_TEMP/mali-panvk/android/NOTICE.txt" build/panvk/NOTICE.txt
-          rm -rf "$RUNNER_TEMP/mali-panvk"
 
       - uses: actions/cache/save@v6
         if: github.event_name != 'pull_request' && steps.panvk.outputs.cache-hit != 'true' && steps.driver.outputs.cache-hit != 'true'
