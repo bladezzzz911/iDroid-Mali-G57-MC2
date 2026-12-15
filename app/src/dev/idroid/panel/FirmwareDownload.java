@@ -112,9 +112,9 @@ final class FirmwareDownload {
         File part = part(c, member), list = chunks(c, member);
         long[] got = new long[(int) ((size + CHUNK - 1) / CHUNK)];
         if (!part.exists()) return got;
+        long have = part.length();
+        if (have > size) return got;  // not this member's
         if (!list.exists()) {
-            long have = part.length();
-            if (have > size) return got;  // not this member's
             for (int i = 0; i < got.length; i++) got[i] = Math.max(0, Math.min(chunkSize(size, i), have - i * CHUNK));
             return got;
         }
@@ -133,7 +133,10 @@ final class FirmwareDownload {
                 int i = Integer.parseInt(plus < 0 ? line : line.substring(0, plus));
                 if (i < 0 || i >= got.length) continue;
                 long n = plus < 0 ? chunkSize(size, i) : Long.parseLong(line.substring(plus + 1));
-                if (n >= 0 && n <= chunkSize(size, i)) got[i] = Math.max(got[i], n);
+                if (n >= 0 && n <= chunkSize(size, i)) {
+                    // A progress record cannot vouch for bytes past the end of a truncated part.
+                    got[i] = Math.max(got[i], Math.min(n, have - i * CHUNK));
+                }
             } catch (NumberFormatException e) {
                 // not a line of this format: ignored
             }
@@ -295,7 +298,8 @@ final class FirmwareDownload {
     /** The members to fetch, where they are in the archive, from its end (the central directory). */
     private List<Member> plan() throws IOException {
         etag = null;
-        byte[] tail = get(-1, 65536);  // also takes the archive's ETag, which later ranges are bound to
+        long tailFrom = FirmwareRange.tailStart(device.ipswSize, 65536);
+        byte[] tail = get(tailFrom, (int) (device.ipswSize - tailFrom));  // also takes the archive's ETag, which later ranges are bound to
         ByteBuffer b = ByteBuffer.wrap(tail).order(ByteOrder.LITTLE_ENDIAN);
         int eocd = -1;
         for (int i = tail.length - 22; i >= 0; i--)
@@ -316,7 +320,7 @@ final class FirmwareDownload {
             cdSize = r.getLong(40);
             cdOffset = r.getLong(48);
         }
-        if (cdSize > (16 << 20)) throw new Failed("central directory of " + cdSize + " bytes", false);
+        if (cdSize <= 0 || cdSize > (16 << 20)) throw new Failed("central directory of " + cdSize + " bytes", false);
         ByteBuffer cd = ByteBuffer.wrap(get(cdOffset, (int) cdSize)).order(ByteOrder.LITTLE_ENDIAN);
         List<Member> plan = new ArrayList<>();
         for (int p = 0; p + 46 <= cd.limit() && cd.getInt(p) == 0x02014b50; ) {
@@ -379,7 +383,9 @@ final class FirmwareDownload {
             List<Integer> todo = new ArrayList<>();
             for (int i = 0; i < got.length; i++) if (got[i] < chunkSize(size, i)) todo.add(i);
             status.phase = Phase.DOWNLOADING;
-            if (!list.exists()) {
+            if (!list.exists() || part.length() < size) {
+                // Also replace a stale list before extending a short file: otherwise
+                // a second interruption would count the new zero-filled tail as data.
                 // A .part an earlier build wrote from its start, or none: the list says what of
                 // it is there before the .part is made whole size (which ends what an earlier
                 // build's .part says by its length). Written aside and renamed, so a list is
@@ -618,9 +624,11 @@ final class FirmwareDownload {
 
     // ---- HTTP ----
 
-    /** Bytes `from`.. of the archive (from < 0: its last `count`). */
+    /** Bytes `from`..`from + count - 1` of the archive. */
     private byte[] get(long from, int count) throws IOException {
-        HttpURLConnection c = from < 0 ? open(-count, -1) : open(from, from + count - 1);
+        if (from < 0 || count <= 0 || from > device.ipswSize - count)
+            throw new Failed("bad archive range", false);
+        HttpURLConnection c = open(from, from + count - 1);
         try (InputStream in = c.getInputStream()) {
             return FirmwareRange.metadata(in, count);
         } finally {
@@ -629,9 +637,12 @@ final class FirmwareDownload {
         }
     }
 
-    /** A range of the archive, `from` to `to` inclusive; from < 0: the last -from bytes. */
+    /** A bounded range of the archive, `from` to `to` inclusive. */
     private HttpURLConnection open(long from, long to) throws IOException {
         if (stopped) throw new Stopped();
+        if (from < 0 || to < from || to >= device.ipswSize)
+            throw new Failed("bad archive range", false);
+        String rangeHeader = FirmwareRange.requestHeader(from, to);
         HttpURLConnection c = (HttpURLConnection) new URL(device.ipswUrl).openConnection();
         connections.add(c);
         if (stopped) {  // stop() ran before the connection was in the set
@@ -641,12 +652,17 @@ final class FirmwareDownload {
         c.setConnectTimeout(20000);
         c.setReadTimeout(30000);
         c.setRequestProperty("Accept-Encoding", "identity");
-        c.setRequestProperty("Range", from < 0 ? "bytes=" + from : "bytes=" + from + "-" + to);
+        c.setRequestProperty("Range", rangeHeader);
         if (etag != null) c.setRequestProperty("If-Range", etag);
+        int code = -1;
         try {
-            int code = c.getResponseCode();
+            code = c.getResponseCode();
             if (code == 200) throw new Failed("the firmware on Apple's server has changed", false);
             if (code == 404 || code == 410) throw new Failed("the firmware is no longer on Apple's server (" + code + ")", false);
+            if (code == 416 && !FirmwareRange.unsatisfiedSameArchive(c.getHeaderField("Content-Range"), device.ipswSize))
+                throw new Failed("the firmware on Apple's server is not the expected one", false);
+            if (code == 501)
+                throw new Failed("HTTP 501: the server does not support this request. Try another network or a local IPSW.", false);
             if (code != 206) throw new IOException("HTTP " + code);
             if (!FirmwareRange.sameArchive(c.getHeaderField("Content-Range"), device.ipswSize, from, to))
                 throw new Failed("the firmware on Apple's server is not the expected one", false);
@@ -655,6 +671,8 @@ final class FirmwareDownload {
         } catch (IOException e) {
             connections.remove(c);
             c.disconnect();
+            if (code == 501 && from < 0 && device.ipswSize >= -from)
+                return open(device.ipswSize + from, device.ipswSize - 1);
             throw e;
         }
     }
