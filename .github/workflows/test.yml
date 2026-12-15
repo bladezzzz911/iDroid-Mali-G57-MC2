@@ -89,6 +89,11 @@ jobs:
         run: scripts/build.sh
       - name: Host tests
         run: scripts/test-host.sh build
+      - name: Display fence wait tests
+        run: |
+          c++ -std=c++20 -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti -pthread \
+            tests/host/displayfencewaittest.cpp -o build/host/displayfencewaittest
+          build/host/displayfencewaittest
       - name: SurfaceFlinger timestamp tests
         run: python3 -m unittest discover -s gpu/perf
       - name: Java unit tests

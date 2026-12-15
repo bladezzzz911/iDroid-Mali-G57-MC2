@@ -40,6 +40,7 @@
 #include <vector>
 
 #include "display_link.h"
+#include "display_fence_wait.hpp"
 
 class DisplayOut {
  public:
@@ -126,7 +127,7 @@ class DisplayOut {
     AImageReader* discard = next;
     std::vector<AHardwareBuffer*> drop;
     {
-      std::lock_guard<std::mutex> hold(lock_);
+      std::unique_lock<std::mutex> hold(lock_);
       next_reader_ = nullptr;
       if (replaced) {
         discard = reader_;
@@ -134,8 +135,12 @@ class DisplayOut {
         held_.clear();  // AImageReader_delete also deletes each acquired image.
         retired_ = false;
       }
+      // The discarded reader is no longer reachable. An acquired image can still
+      // be in a PanVK fence wait; let its callback return it before deleting the reader.
+      fence_waits_.wait_idle(hold, discard);
       drop = take_fallback_buffers_locked(discard);
     }
+    AImageReader_setImageListener(discard, nullptr);
     if (!get_id_) AImageReader_setBufferRemovedListener(discard, nullptr);
     release_buffers(drop);
     AImageReader_delete(discard);
@@ -214,14 +219,18 @@ class DisplayOut {
     // PanVK's acquire fence is not always signalled cleanly across MediaTek SurfaceFlinger;
     // wait here and publish without a fence only once the fence has signalled.
     if (panvk_ && fence >= 0) {
-      pollfd p = {fence, POLLIN, 0};
-      int waited;
-      do {
-        p.revents = 0;
-        waited = poll(&p, 1, 200);
-      } while (waited < 0 && errno == EINTR);
-      if (waited <= 0 || !(p.revents & POLLIN)) {
-        if (++failures_ <= 5) say_("the display: PanVK acquire fence did not signal (%d)", waited);
+      if (link_ < 0 || !showing_) {
+        AImage_deleteAsync(image, fence);
+        ++dropped_;
+        return;
+      }
+      // Release acknowledgements, frame hints and connection changes must not
+      // wait behind a GPU fence. Keep the reader alive across the unlocked wait.
+      const auto result = fence_waits_.wait(hold, source, [&] { return wait_display_fence(fence); });
+      if (result.status != 1 || !result.current || source != reader_ ||
+          retired_ || link_ < 0 || !showing_) {
+        if (result.status != 1 && result.current && ++failures_ <= 5)
+          say_("the display: PanVK acquire fence did not signal (%d)", result.status);
         AImage_deleteAsync(image, fence);
         ++dropped_;
         return;
@@ -320,6 +329,7 @@ class DisplayOut {
       }
       {
         std::lock_guard<std::mutex> hold(lock_);
+        fence_waits_.invalidate();
         link_ = sv[0];
       }
       for (;;) {
@@ -369,7 +379,10 @@ class DisplayOut {
           // Older APKs can acknowledge a buffer while SurfaceFlinger still uses it.
           const bool compatible = p.c == kDisplayVersion;
           const bool showing = compatible && p.a != 0;
-          if (showing != showing_) say_("the display: the app %s", showing ? "shows it" : "has no surface");
+          if (showing != showing_) {
+            fence_waits_.invalidate();
+            say_("the display: the app %s", showing ? "shows it" : "has no surface");
+          }
           // Losing the layer does not release submitted images. The app can still acknowledge them.
           release_fences_ = compatible && p.b != 0;
           showing_ = showing;
@@ -383,6 +396,7 @@ class DisplayOut {
       {
         std::lock_guard<std::mutex> hold(lock_);
         if (showing_) say_("the display: the app is gone");
+        fence_waits_.invalidate();
         link_ = -1;
         showing_ = false;
         release_fences_ = false;
@@ -427,6 +441,7 @@ class DisplayOut {
   AImageReader* reader_ = nullptr;
   AImageReader* next_reader_ = nullptr;
   std::condition_variable image_released_;
+  DisplayFenceWaits fence_waits_;
   int link_ = -1;
   bool showing_ = false;
   bool release_fences_ = false;
