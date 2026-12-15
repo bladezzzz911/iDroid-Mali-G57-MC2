@@ -25,6 +25,9 @@ if [ -z "$VERSION_CODE" ]; then
   VERSION_CODE="$(git rev-list --count HEAD 2>/dev/null)"
   [ -n "$VERSION_CODE" ] || { VERSION_CODE=1; echo "build-apk.sh: no git history: version code 1"; }
 fi
+if [ -n "${MIN_VERSION_CODE:-}" ] && [ "$VERSION_CODE" -lt "$MIN_VERSION_CODE" ]; then
+  VERSION_CODE="$MIN_VERSION_CODE"
+fi
 # A tool's wrapper may be a batch file rather than a plain file: the Windows SDK ships
 # d8.bat and apksigner.bat, while aapt2 and zipalign ship as .exe, which the shell finds by
 # itself. Take whichever the SDK has, in the order the SDK itself prefers.
@@ -56,9 +59,10 @@ cp build/android/ikernel "$O/lib/arm64-v8a/libikernel.so"
 # runs as the app's (tools/display-relay.c), a program named as a library so that it is unpacked.
 NDK="${ANDROID_NDK:-$SDK/ndk/29.0.14206865}"
 CC="$NDK/toolchains/llvm/prebuilt/$(ls "$NDK/toolchains/llvm/prebuilt" | head -1)/bin/aarch64-linux-android29-clang"
-"$CC" -O2 -Wall -Wextra -shared -fPIC -o "$O/lib/arm64-v8a/libidroidpanel.so" app/jni/display.c \
+ARCH_FLAGS="${IDROID_ARM64_FLAGS:--march=armv8.2-a+lse}"
+"$CC" -O3 -flto=thin $ARCH_FLAGS -Wall -Wextra -shared -fPIC -o "$O/lib/arm64-v8a/libidroidpanel.so" app/jni/display.c \
   -landroid -lnativewindow -llog -ldl
-"$CC" -O2 -Wall -Wextra -fPIE -pie -o "$O/lib/arm64-v8a/libidroidrelay.so" tools/display-relay.c
+"$CC" -O3 -flto=thin $ARCH_FLAGS -Wall -Wextra -fPIE -pie -o "$O/lib/arm64-v8a/libidroidrelay.so" tools/display-relay.c
 (cd "$O" && zip -q base.apk lib/arm64-v8a/libikernel.so lib/arm64-v8a/libidroidpanel.so lib/arm64-v8a/libidroidrelay.so)
 # Hardware rendering, where it is built (scripts/build-gpu.sh; gpu/README.md): the GPU's
 # host, its library and the library's compile helper, programs named as libraries like
@@ -185,7 +189,7 @@ fi
 # The app's own license, for the settings' license page.
 mkdir -p "$O/assets" && cp LICENSE "$O/assets/LICENSE"
 (cd "$O" && zip -q base.apk assets/LICENSE)
-"$BT/zipalign" -f 4 "$O/base.apk" "$O/aligned.apk"
+"$BT/zipalign" -f -p 4 "$O/base.apk" "$O/aligned.apk"
 # One signing key for every build, so a new build installs over the last one.
 KS=build/debug.keystore
 [ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias debug -keyalg RSA \

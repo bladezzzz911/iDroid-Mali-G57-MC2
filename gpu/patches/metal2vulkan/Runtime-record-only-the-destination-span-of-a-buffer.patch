@@ -62,25 +62,25 @@ index e693fd73814a1e0c4281234e515ad19bd1a7f2e8..2d61630073de77b6880eeb574739f5ac
          let written = [written()];
          let device = &core.device;
 diff --git a/crates/metal2vulkan-runtime/src/coherence.rs b/crates/metal2vulkan-runtime/src/coherence.rs
-index f5e2f878d46a57351402d399c655838cb602f417..c40971e4cc0b00be13c0e78713cf58b014b8a069 100644
+index 8ae521f7c6b5cfea5d9945600b4088aef9efe52e..80f782308abdcd171f2c0b7dfe692c765a4db5ba 100644
 --- a/crates/metal2vulkan-runtime/src/coherence.rs
 +++ b/crates/metal2vulkan-runtime/src/coherence.rs
-@@ -38,7 +38,9 @@
- //! (`CommandBuffer::writes_unbound`), each texture over a Shared buffer in an image of its own
- //! that it keeps. A texture over a Shared buffer counts as the whole buffer it lies over
- //! (`TextureObject::shared_range`), not only its own bytes in it; one placed in a heap's block, as
--//! its image's bytes there. A texture in an image of its own needs no rule of its own: the copy
-+//! its image's bytes there. A buffer-to-buffer copy and a fill name only their destination
+@@ -39,7 +39,9 @@
+ //! (`use_heap`) and each texture over a Shared buffer in an image of its own that it keeps. A
+ //! texture over a Shared buffer counts as the whole buffer it lies over
+ //! (`TextureObject::shared_range`), not only its own bytes in it; one placed in a heap's block,
+-//! as its image's bytes there. A texture in an image of its own needs no rule of its own: the
++//! as its image's bytes there. A buffer-to-buffer copy and a fill name only their destination
 +//! bytes, widened to whole atoms; shader bindings and declarations still cover the whole buffer.
-+//! A texture in an image of its own needs no rule of its own: the copy
- //! back that brings its image to its buffer is owed only by a command of the command buffer that
- //! wrote it, which names the texture, and is recorded in that command's segment, before the next
- //! command that reaches the buffer or at the segment's end (`crate::over`). A range a command
++//! A texture in an image of its own needs no rule of its own: the
+ //! copy back that brings its image to its buffer is owed only by a command of the command
+ //! buffer that wrote it, which names the texture, and is recorded in that command's segment,
+ //! before the next command that reaches the buffer or at the segment's end (`crate::over`). A
 diff --git a/crates/metal2vulkan-runtime/src/command.rs b/crates/metal2vulkan-runtime/src/command.rs
-index 4399c6e38b499fcf06924cc6bb3cc6ff45897bda..0bca94397b4fedfded0fcab7c909936e5ac365ae 100644
+index 384a5b3a4c0520d0cc949594a67f5834eb811982..9363a88898a0ad61e5a39f2d0268140c65585861 100644
 --- a/crates/metal2vulkan-runtime/src/command.rs
 +++ b/crates/metal2vulkan-runtime/src/command.rs
-@@ -2313,12 +2313,25 @@ impl Building {
+@@ -2322,12 +2322,25 @@ impl Building {
      /// host-coherent (`crate::coherence`). A buffer with no Shared block takes nothing: it has no
      /// such range either.
      pub(crate) fn wrote_shared_buffer(&mut self, buffer: &impl BufferObject) {
@@ -107,7 +107,7 @@ index 4399c6e38b499fcf06924cc6bb3cc6ff45897bda..0bca94397b4fedfded0fcab7c909936e
          }
      }
  
-@@ -2943,3 +2956,7 @@ impl Drop for CbInner {
+@@ -2952,3 +2965,7 @@ impl Drop for CbInner {
          }
      }
  }
@@ -328,10 +328,10 @@ index 0000000000000000000000000000000000000000..2f8591804f0e56d741e9a59fa9f37714
 +    });
 +}
 diff --git a/crates/metal2vulkan-runtime/src/tests/labels.rs b/crates/metal2vulkan-runtime/src/tests/labels.rs
-index 7713735d6d0ca04fd8a2f563a4a3842854f9ab11..fc17359cc9976e5ecf5a3974e12b3b45184563ce 100644
+index 39fc3e597f728fdee34205b7250415a11b2492e6..d44d982656d62229125196875ecb1f6eff8a0903 100644
 --- a/crates/metal2vulkan-runtime/src/tests/labels.rs
 +++ b/crates/metal2vulkan-runtime/src/tests/labels.rs
-@@ -774,6 +774,7 @@ labels! {
+@@ -778,6 +778,7 @@ labels! {
      OwnCommandBuffers = "own_command_buffers",
      OwnImageMoves = "own_image_moves",
      OwnThreadWaits = "own_thread_waits",

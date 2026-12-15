@@ -49,10 +49,10 @@ index d364679614b1f4134bf79fac5f72fa0dd185ae4d..6a6b46e6cd9825e6618a03c110593206
          let mut described = Described::color(a.format, a.samples, resolve_ops, layout);
          if a.aspects != vk::ImageAspectFlags::COLOR {
 diff --git a/crates/metal2vulkan-runtime/src/tests/labels.rs b/crates/metal2vulkan-runtime/src/tests/labels.rs
-index 4bb6db8295adb78cbb8fbc7fe556ebd6622420e3..a73d94878bbddfc986911c19627e270b5c0115e1 100644
+index c598220ef7954e1ee66f3f63c6f7cb99aaeac4d8..c5adc4ef0cdb7d7d0412da0caf17dcd63e905c43 100644
 --- a/crates/metal2vulkan-runtime/src/tests/labels.rs
 +++ b/crates/metal2vulkan-runtime/src/tests/labels.rs
-@@ -846,6 +846,7 @@ labels! {
+@@ -850,6 +850,7 @@ labels! {
      RenderAnsweredEarly = "render_answered_early",
      RenderPassObjects = "render_pass_objects",
      RenderPassRefusals = "render_pass_refusals",

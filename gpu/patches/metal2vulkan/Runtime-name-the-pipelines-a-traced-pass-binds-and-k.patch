@@ -70,7 +70,7 @@ index 9f4fbd39763f5d268fc830e3beb7374bd918cd4f..19d76fd3b39afb3d0ec5189c3e7d98ac
      }
      Ok(Module {
 diff --git a/crates/metal2vulkan-runtime/src/render_encoder.rs b/crates/metal2vulkan-runtime/src/render_encoder.rs
-index bc343ede4c00c6f2782ca76a3420c4579d916abf..b0c451b7d8d970d975513c742aec16bdec3f508b 100644
+index d54029c563ada57dafd7e4cb0d17fe4598c15e00..f1dfcb1be8f92dec778c332752df3d05a7475f4e 100644
 --- a/crates/metal2vulkan-runtime/src/render_encoder.rs
 +++ b/crates/metal2vulkan-runtime/src/render_encoder.rs
 @@ -4762,6 +4762,10 @@ impl RenderCommandEncoder {

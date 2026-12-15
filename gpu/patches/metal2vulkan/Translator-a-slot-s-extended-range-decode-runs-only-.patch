@@ -22,24 +22,10 @@ Upstream-Status: Pending
 Signed-off-by: Watcharapong Namsaeng <kongwatcharapongemail@gmail.com>
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- crates/metal2vulkan/src/cache/mod.rs          |   2 +-
  .../src/lower/texture/extended_unorm.rs       | 160 +++++++++++++++---
  .../metal2vulkan/src/tests/engine_sampler.rs  |  19 ++-
- 3 files changed, 154 insertions(+), 27 deletions(-)
+ 2 files changed, 153 insertions(+), 26 deletions(-)
 
-diff --git a/crates/metal2vulkan/src/cache/mod.rs b/crates/metal2vulkan/src/cache/mod.rs
-index 0ae222b522a99749fb37abd945470c7daca1e69e..2be8a45567a5e1412612382b55e3b5dfc2c287e2 100644
---- a/crates/metal2vulkan/src/cache/mod.rs
-+++ b/crates/metal2vulkan/src/cache/mod.rs
-@@ -60,7 +60,7 @@ mod tests;
- /// unchanged version, and its bless records the version. Independent of the crate's version and of
- /// [`ARTIFACT_FORMAT_VERSION`]. The commit that bumps it says what changed; this comment keeps no
- /// history.
--pub const SEMANTICS_VERSION: u32 = 2469;
-+pub const SEMANTICS_VERSION: u32 = 2470;
- 
- /// The byte-layout version of encoded artifacts (`CompiledFunction::to_bytes` and the
- /// [`PipelineArtifact`] encodings). Every encoded artifact carries it, and a decode under another
 diff --git a/crates/metal2vulkan/src/lower/texture/extended_unorm.rs b/crates/metal2vulkan/src/lower/texture/extended_unorm.rs
 index 7055658ca2ac35a94f3b33a0e8102efd4fc31115..34c2bc456fa1928bdf943622edcbf32c978724b2 100644
 --- a/crates/metal2vulkan/src/lower/texture/extended_unorm.rs

@@ -55,6 +55,7 @@ final class Gpu {
     private static final String SHIM = "libidroid_vulkan.so";
     /** Beside the root: the driver the last host that took a device had ("system", "turnip", "panvk"). */
     static final String DRIVER = "gpu-driver";
+    private static final String FLOOR = "gpu-floor";
 
     enum Driver {
         SYSTEM("system", "the device's driver"),
@@ -67,6 +68,7 @@ final class Gpu {
     enum DriverMode {
         AUTO(R.string.settings_gpu_driver_auto),
         TURNIP(R.string.settings_gpu_driver_turnip),
+        PANVK(R.string.settings_gpu_driver_panvk),
         SYSTEM(R.string.settings_gpu_driver_system);
 
         private static final String PREF = "gpu_driver_mode";
@@ -173,7 +175,7 @@ final class Gpu {
                 // It listens once it has its device: a moment where there is one.
                 if (listens(p, log, from, SOCKET)) {
                     Log.i(TAG, "the GPU's host is up (" + a.name() + ", " + a.probe + ")");
-                    remember(c, home, a.driver);
+                    remember(c, home, a);
                     if (device == Device.PHONE || device == Device.PAD) {
                         try {
                             File root = new File(home, "root");
@@ -258,7 +260,7 @@ final class Gpu {
                 boolean up = listens(p, log, from, SOCKET + "-probe");
                 boolean ended = end(p);
                 if (up) {
-                    remember(c, home, a.driver);
+                    remember(c, home, a);
                     return a.probe;
                 }
                 if (!ended) break;
@@ -299,7 +301,7 @@ final class Gpu {
     private static List<Attempt> attempts(Context c, File home, Device device) {
         boolean shim = new File(c.getApplicationInfo().nativeLibraryDir, SHIM).isFile();
         boolean appsOnly = device != Device.MAC && new File(home, "gpu-apps-only").exists();
-        return attempts(device, drivers(c, home), shim, appsOnly);
+        return prioritizeRemembered(home, stamp(c), attempts(device, drivers(c, home), shim, appsOnly));
     }
 
     static List<Attempt> attempts(Device device, List<Driver> drivers, boolean shim, boolean appsOnly) {
@@ -347,11 +349,15 @@ final class Gpu {
         if (hasDriver(c, Driver.PANVK)) available.add(Driver.PANVK);
         available.add(Driver.SYSTEM);
         if (hasDriver(c, Driver.TURNIP)) available.add(Driver.TURNIP);
-        if (hasDriver(c, Driver.PANVK)) available.add(Driver.PANVK);
         DriverMode pref = DriverMode.current(c);
         if (pref == DriverMode.TURNIP && available.contains(Driver.TURNIP)) {
             available.remove(Driver.TURNIP);
             available.add(0, Driver.TURNIP);
+            return available;
+        }
+        if (pref == DriverMode.PANVK && available.contains(Driver.PANVK)) {
+            available.remove(Driver.PANVK);
+            available.add(0, Driver.PANVK);
             return available;
         }
         if (pref == DriverMode.SYSTEM) {
@@ -396,6 +402,10 @@ final class Gpu {
         return hasDriver(c, Driver.TURNIP);
     }
 
+    static boolean carriesPanvk(Context c) {
+        return hasDriver(c, Driver.PANVK);
+    }
+
     private static List<String> driver(Context c, Driver drv) {
         List<String> o = new ArrayList<>();
         if (drv == Driver.SYSTEM) return o;
@@ -414,14 +424,40 @@ final class Gpu {
         return o;
     }
 
-    /** Records the driver that took the device, with this package's and this system's stamp. */
-    private static void remember(Context c, File home, Driver drv) {
+    private static List<Attempt> prioritizeRemembered(File home, String currentStamp, List<Attempt> order) {
+        if (home == null || order.size() < 2) return order;
+        List<String> floor = Kernel.lines(new File(home, FLOOR));
+        if (floor.size() != 4 || !currentStamp.equals(floor.get(3))) return order;
+        Driver preferred = order.get(0).driver;
+        if (!preferred.id.equals(floor.get(0))) return order;
+        boolean small = Boolean.parseBoolean(floor.get(1));
+        boolean adapt = Boolean.parseBoolean(floor.get(2));
+        for (int i = 1; i < order.size(); i++) {
+            Attempt a = order.get(i);
+            if (a.driver == preferred && a.small == small && a.adapt == adapt) {
+                order.remove(i);
+                order.add(0, a);
+                break;
+            }
+        }
+        return order;
+    }
+
+    /** Records the driver and floor that took the device, with this package's and this system's stamp. */
+    private static void remember(Context c, File home, Attempt a) {
         if (home == null) return;
-        String record = drv.id + "\n" + stamp(c) + "\n";
+        String currentStamp = stamp(c);
+        String record = a.driver.id + "\n" + currentStamp + "\n";
         try (OutputStream out = new FileOutputStream(new File(home, DRIVER))) {
             out.write(record.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException e) {
             Log.w(TAG, "cannot record the GPU's driver", e);
+        }
+        String floor = a.driver.id + "\n" + a.small + "\n" + a.adapt + "\n" + currentStamp + "\n";
+        try (OutputStream out = new FileOutputStream(new File(home, FLOOR))) {
+            out.write(floor.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            Log.w(TAG, "cannot record the GPU's floor", e);
         }
     }
 

@@ -39,7 +39,7 @@ Signed-off-by: basic049 <198170029+basic049@users.noreply.github.com>
  7 files changed, 425 insertions(+), 15 deletions(-)
 
 diff --git a/crates/metal2vulkan-runtime/src/render_encoder.rs b/crates/metal2vulkan-runtime/src/render_encoder.rs
-index 32d476cf77df4cfee4f4c87785a29008dcda1974..5de0844186522ed2f633ed66b7b646971875ff16 100644
+index 2376999f97e226ccc334c8ac2adec0833cff14cd..5c17c6a9c178388c29ee2b6cc1985646b221067c 100644
 --- a/crates/metal2vulkan-runtime/src/render_encoder.rs
 +++ b/crates/metal2vulkan-runtime/src/render_encoder.rs
 @@ -1330,8 +1330,9 @@ fn begin(
@@ -330,7 +330,7 @@ index 26b552cdfa9c24dcd87e504af198d5ef0de3e41f..401c64c23a52f31f0bdefb5373a6cb74
 +    }
  }
 diff --git a/crates/metal2vulkan-runtime/src/tests/labels.rs b/crates/metal2vulkan-runtime/src/tests/labels.rs
-index fc17359cc9976e5ecf5a3974e12b3b45184563ce..4bb6db8295adb78cbb8fbc7fe556ebd6622420e3 100644
+index d44d982656d62229125196875ecb1f6eff8a0903..c598220ef7954e1ee66f3f63c6f7cb99aaeac4d8 100644
 --- a/crates/metal2vulkan-runtime/src/tests/labels.rs
 +++ b/crates/metal2vulkan-runtime/src/tests/labels.rs
 @@ -133,6 +133,7 @@ labels! {

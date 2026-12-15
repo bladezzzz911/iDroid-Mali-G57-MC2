@@ -238,7 +238,7 @@ class DisplayOut {
     // PanVK's acquire fence is not always signalled cleanly across MediaTek SurfaceFlinger;
     // wait here and publish without a fence only once the fence has signalled.
     if (panvk_ && fence >= 0) {
-      if (link_ < 0 || !showing_) {
+      if (link_ < 0 || !showing_ || hidden_) {
         AImage_deleteAsync(image, fence);
         ++dropped_;
         return;
@@ -247,7 +247,7 @@ class DisplayOut {
       // wait behind a GPU fence. Keep the reader alive across the unlocked wait.
       const auto result = fence_waits_.wait(hold, source, [&] { return wait_display_fence(fence); });
       if (result.status != 1 || !result.current || source != reader_ ||
-          retired_ || link_ < 0 || !showing_) {
+          retired_ || link_ < 0 || !showing_ || hidden_) {
         if (result.status != 1 && result.current && ++failures_ <= 5)
           say_("the display: PanVK acquire fence did not signal (%d)", result.status);
         AImage_deleteAsync(image, fence);

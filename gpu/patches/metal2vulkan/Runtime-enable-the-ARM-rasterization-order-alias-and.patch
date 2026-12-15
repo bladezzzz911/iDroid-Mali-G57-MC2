@@ -33,10 +33,10 @@ Signed-off-by: basic049 <198170029+basic049@users.noreply.github.com>
  8 files changed, 135 insertions(+), 21 deletions(-)
 
 diff --git a/crates/metal2vulkan-runtime/README.md b/crates/metal2vulkan-runtime/README.md
-index f01598ad23712cd2bdecefc79cc0a3472527350c..78214774e17cd872692b2e1917dda5bad455ca13 100644
+index db7edfea95cfae4b19eafc3ffcf816ea047869c0..00e9b6a07334b864ef254f7adc2c5cc7bb85e9ee 100644
 --- a/crates/metal2vulkan-runtime/README.md
 +++ b/crates/metal2vulkan-runtime/README.md
-@@ -7776,6 +7776,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
+@@ -7777,6 +7777,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
  | `VK_EXT_attachment_feedback_loop_layout` | device, with the feedback loop | a draw's read of an attachment of its own pass through a texture, in the feedback layout (Render encoders) |
  | `VK_EXT_attachment_feedback_loop_dynamic_state` | device, with the feedback loop | the loop's enable as every render pipeline's dynamic state, which each draw sets to the colour aspect where it reads an attachment through the loop and to none elsewhere (Render encoders) |
  | `VK_EXT_rasterization_order_attachment_access` | device, where colour access is reported | order a fragment's in-place colour reads after earlier fragments of the same draw in primitive order |
@@ -45,7 +45,7 @@ index f01598ad23712cd2bdecefc79cc0a3472527350c..78214774e17cd872692b2e1917dda5ba
  | `VK_KHR_vertex_attribute_divisor` | device, where listed | a vertex layout stepped per instance at a rate above 1, through the step-rate feature below |
  | `VK_EXT_vertex_attribute_divisor` | device, where listed | the same, on a device that lists only this extension, which the KHR was promoted from with the same feature and pipeline structures |
 diff --git a/crates/metal2vulkan-runtime/src/command.rs b/crates/metal2vulkan-runtime/src/command.rs
-index 0bca94397b4fedfded0fcab7c909936e5ac365ae..3dfd55d60ac0c21fc3eaa66d91d157ea4338f7c7 100644
+index 9363a88898a0ad61e5a39f2d0268140c65585861..b3d12d6ae67ffe63529539aceb58bd0e5897b6fb 100644
 --- a/crates/metal2vulkan-runtime/src/command.rs
 +++ b/crates/metal2vulkan-runtime/src/command.rs
 @@ -1439,6 +1439,13 @@ impl Building {
@@ -186,7 +186,7 @@ index b32bae6d5710b01851e358047f495a8a89b14242..39673929e01689f7891095ee44a12019
              .chain(BARYCENTRIC_EXTENSIONS.iter().filter(|_| barycentric))
              .chain(
 diff --git a/crates/metal2vulkan-runtime/src/pass_trace.rs b/crates/metal2vulkan-runtime/src/pass_trace.rs
-index 1c46ca3b25a1af7f3a2da5fe27b163d00d5fe13f..a88a9abe1e48b8c91e816672bcc4e60119b73d14 100644
+index 910c464a711a57405a1ba89298b62e1365d29185..be86d47a3fe1386db3f6cf9877b577a7a50a5f6b 100644
 --- a/crates/metal2vulkan-runtime/src/pass_trace.rs
 +++ b/crates/metal2vulkan-runtime/src/pass_trace.rs
 @@ -24,6 +24,9 @@ pub(crate) struct Trace {
@@ -222,7 +222,7 @@ index 1c46ca3b25a1af7f3a2da5fe27b163d00d5fe13f..a88a9abe1e48b8c91e816672bcc4e601
              spans: Vec::new(),
              open: false,
              truncated: false,
-@@ -146,6 +153,12 @@ impl Trace {
+@@ -157,6 +164,12 @@ impl Trace {
          }
      }
  
@@ -235,7 +235,7 @@ index 1c46ca3b25a1af7f3a2da5fe27b163d00d5fe13f..a88a9abe1e48b8c91e816672bcc4e601
      pub(crate) fn end(&mut self, device: &ash::Device, command: vk::CommandBuffer) {
          if self.open {
              times::write_end(
-@@ -175,8 +188,13 @@ impl Trace {
+@@ -186,8 +199,13 @@ impl Trace {
          };
          let _ = write!(
              line,
@@ -251,7 +251,7 @@ index 1c46ca3b25a1af7f3a2da5fe27b163d00d5fe13f..a88a9abe1e48b8c91e816672bcc4e601
          );
          for (i, s) in self.spans.iter().enumerate() {
              let _ = write!(line, " {}@{}=", s.label, s.interrupts);
-@@ -211,10 +229,13 @@ impl Trace {
+@@ -222,10 +240,13 @@ impl Trace {
  
  #[test]
  fn completed_passes_do_not_need_calibration() {
@@ -266,7 +266,7 @@ index 1c46ca3b25a1af7f3a2da5fe27b163d00d5fe13f..a88a9abe1e48b8c91e816672bcc4e601
          spans: vec![
              Span {
                  label: "R".into(),
-@@ -228,6 +249,8 @@ fn completed_passes_do_not_need_calibration() {
+@@ -239,6 +260,8 @@ fn completed_passes_do_not_need_calibration() {
          open: false,
          truncated: false,
      };
@@ -275,7 +275,7 @@ index 1c46ca3b25a1af7f3a2da5fe27b163d00d5fe13f..a88a9abe1e48b8c91e816672bcc4e601
      let duration = |first| match first {
          0 => Some(42),
          2 => None,
-@@ -236,7 +259,7 @@ fn completed_passes_do_not_need_calibration() {
+@@ -247,7 +270,7 @@ fn completed_passes_do_not_need_calibration() {
      let line = trace.line(Some(3), None, 100, duration).unwrap();
      assert_eq!(
          line,
@@ -285,7 +285,7 @@ index 1c46ca3b25a1af7f3a2da5fe27b163d00d5fe13f..a88a9abe1e48b8c91e816672bcc4e601
      let line = trace.line(Some(3), Some((4, 95)), 100, duration).unwrap();
      assert!(line.starts_with("m2v-passes start=4 ns=91 "));
 diff --git a/crates/metal2vulkan-runtime/src/render_encoder.rs b/crates/metal2vulkan-runtime/src/render_encoder.rs
-index bc343ede4c00c6f2782ca76a3420c4579d916abf..32d476cf77df4cfee4f4c87785a29008dcda1974 100644
+index f1dfcb1be8f92dec778c332752df3d05a7475f4e..2376999f97e226ccc334c8ac2adec0833cff14cd 100644
 --- a/crates/metal2vulkan-runtime/src/render_encoder.rs
 +++ b/crates/metal2vulkan-runtime/src/render_encoder.rs
 @@ -4344,6 +4344,8 @@ impl RenderCommandEncoder {

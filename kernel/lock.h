@@ -22,9 +22,18 @@ inline long futex_call(void* addr, int op, int val, const struct timespec* ts = 
 class Lock {
  public:
   void lock() {
-    int c = 0;
-    if (__builtin_expect(s_.compare_exchange_strong(c, 1, std::memory_order_acquire), 1)) return;
-    if (c != 2) c = s_.exchange(2, std::memory_order_acquire);
+    for (int spin = 0; spin < 64; ++spin) {
+      int expected = 0;
+      if (s_.load(std::memory_order_relaxed) == 0 &&
+          s_.compare_exchange_weak(expected, 1, std::memory_order_acquire,
+                                   std::memory_order_relaxed)) {
+        return;
+      }
+#if defined(__aarch64__)
+      asm volatile("yield" ::: "memory");
+#endif
+    }
+    int c = s_.exchange(2, std::memory_order_acquire);
     int waits = 0;
     while (c != 0) {
       // Waits are bounded only for diagnosis: a lock held for seconds is a kernel bug.
@@ -39,6 +48,7 @@ class Lock {
     if (__builtin_expect(s_.exchange(0, std::memory_order_release) == 2, 0))
       futex_call(&s_, FUTEX_WAKE_PRIVATE, 1);
   }
+  void reset_after_fork() { s_.store(0, std::memory_order_relaxed); }
 
  private:
   std::atomic<int> s_{0};

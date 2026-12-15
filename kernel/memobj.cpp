@@ -23,6 +23,7 @@
 #include "entry_maps.h"
 #include "ipc.h"
 #include "isa_compat.h"
+#include "lock.h"
 #include "log.h"
 #include "maps_reader.h"
 #include "path.h"
@@ -101,13 +102,13 @@ RegionNotes g_regions;
 constexpr int kLocalMaps = 512;
 LocalMap g_local[kLocalMaps];
 int g_local_used = 0;
-std::atomic_flag g_local_lock = ATOMIC_FLAG_INIT;
+Lock g_local_lock;
 std::atomic<uint32_t> g_local_count{0};
 std::atomic<uint32_t> g_cow_count{0};
 
 struct LocalGuard {
-  LocalGuard() { while (g_local_lock.test_and_set(std::memory_order_acquire)) {} }
-  ~LocalGuard() { g_local_lock.clear(std::memory_order_release); }
+  LocalGuard() { g_local_lock.lock(); }
+  ~LocalGuard() { g_local_lock.unlock(); }
 };
 
 // Recently realized remote mappings and CoW ranges made writable. Allows a peer thread whose first-access
@@ -123,12 +124,12 @@ constexpr int kCompletedMapping = 64;
 CompletedMapping g_completed[kCompletedMapping];
 uint32_t g_completed_next = 0;
 uint64_t g_completed_gen = 0;
-std::atomic_flag g_completed_lock = ATOMIC_FLAG_INIT;
+Lock g_completed_lock;
 std::atomic<uint32_t> g_completed_count{0};
 
 struct CompletedGuard {
-  CompletedGuard() { while (g_completed_lock.test_and_set(std::memory_order_acquire)) {} }
-  ~CompletedGuard() { g_completed_lock.clear(std::memory_order_release); }
+  CompletedGuard() { g_completed_lock.lock(); }
+  ~CompletedGuard() { g_completed_lock.unlock(); }
 };
 
 void record_completed_mapping(uint64_t lo, uint64_t hi, int access) {
@@ -1303,12 +1304,12 @@ void reset_local() {
   isa_compat::forget_all();
   g_regions.reset(false);
   g_copy_busy.clear(std::memory_order_relaxed);
-  g_local_lock.clear(std::memory_order_relaxed);
+  g_local_lock.reset_after_fork();
   memset(g_local, 0, sizeof g_local);
   g_local_used = 0;
   g_local_count.store(0, std::memory_order_relaxed);
   g_cow_count.store(0, std::memory_order_relaxed);
-  g_completed_lock.clear(std::memory_order_relaxed);
+  g_completed_lock.reset_after_fork();
   memset(g_completed, 0, sizeof g_completed);
   g_completed_next = 0;
   g_completed_gen = 0;
@@ -1319,8 +1320,8 @@ void reset_lock_after_fork() {
   isa_compat::reset_after_fork();
   g_regions.reset(true);
   g_copy_busy.clear(std::memory_order_relaxed);
-  g_local_lock.clear(std::memory_order_relaxed);
-  g_completed_lock.clear(std::memory_order_relaxed);
+  g_local_lock.reset_after_fork();
+  g_completed_lock.reset_after_fork();
   memset(g_completed, 0, sizeof g_completed);
   g_completed_next = 0;
   g_completed_gen = 0;

@@ -12,17 +12,30 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" > /dev/null
           test -d "$ANDROID_HOME/ndk/29.0.14206865"
 
-      - name: Clone, patch & build mali-panvk v1.6.0
+      - name: Clone, patch & build mali-panvk v1.6.0 (Release + LSE)
         run: |
           git clone --branch v1.6.0 --depth 1 https://github.com/JimVulkan/mali-panvk.git mali-panvk
-          python3 -c '
+          python3 - <<'PY'
           p = "mali-panvk/src/panfrost/vulkan/panvk_vX_cmd_draw.c"
           s = open(p).read()
           old = "   if (dyn_gfx_state_dirty(cmdbuf, INPUT_ATTACHMENT_MAP))\n      prepare_iam_sysvals(cmdbuf, dirty_sysvals);"
           new = "   if (dyn_gfx_state_dirty(cmdbuf, INPUT_ATTACHMENT_MAP) ||\n       gfx_state_dirty(cmdbuf, RENDER_STATE))\n      prepare_iam_sysvals(cmdbuf, dirty_sysvals);"
           assert old in s, "target block not found"
           open(p, "w").write(s.replace(old, new, 1))
-          '
+
+          b = "mali-panvk/build.sh"
+          bs = open(b).read()
+          bs = bs.replace(
+              "c = '$BIN/aarch64-linux-android31-clang'\ncpp = '$BIN/aarch64-linux-android31-clang++'",
+              "c = ['$BIN/aarch64-linux-android31-clang', '-march=armv8.2-a+lse']\ncpp = ['$BIN/aarch64-linux-android31-clang++', '-march=armv8.2-a+lse']",
+              1,
+          )
+          marker = "# --- stage 2:"
+          head, tail = bs.split(marker, 1)
+          assert "-Dbuildtype=debugoptimized -Db_ndebug=true" in tail
+          tail = tail.replace("-Dbuildtype=debugoptimized -Db_ndebug=true", "-Dbuildtype=release -Db_ndebug=true", 1)
+          open(b, "w").write(head + marker + tail)
+          PY
           docker run --rm -v "$PWD:/w" -v "$ANDROID_HOME/ndk/29.0.14206865:/ndk:ro" -w /w/mali-panvk \
             debian:trixie bash -c '
               set -e
@@ -35,13 +48,16 @@ jobs:
               git config --global --add safe.directory "*"
               ./build.sh /ndk
               cp -f build-android/libvulkan_panfrost.so /w/libvulkan_panfrost.so
-              chown '"$(id -u):$(id -g)"' /w/libvulkan_panfrost.so
+              cp -f android/NOTICE.txt /w/NOTICE.txt
+              chown '"$(id -u):$(id -g)"' /w/libvulkan_panfrost.so /w/NOTICE.txt
             '
-          ls -lh libvulkan_panfrost.so
+          ls -lh libvulkan_panfrost.so NOTICE.txt
 
       - name: Upload libvulkan_panfrost.so
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: panvk-patched
-          path: libvulkan_panfrost.so
+          path: |
+            libvulkan_panfrost.so
+            NOTICE.txt
           if-no-files-found: error

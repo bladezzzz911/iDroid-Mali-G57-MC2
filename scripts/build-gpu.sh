@@ -41,6 +41,7 @@ build_lib() {
     # succeeds, the library installs, and the runtime then refuses a device the patch took.
     gpu_check_m2v
     (cd "$RVG" &&
+        export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="${CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS:--C target-feature=+lse}" &&
         cargo rustc --release --target $T -p reims-vgpu-c --lib --crate-type cdylib \
             --no-default-features --features vulkan -- -C link-arg=-Wl,-soname,libreims_vgpu.so &&
         cargo build --release --target $T -p reims-vgpu-c -p reims-vgpu-vulkan \
@@ -153,7 +154,8 @@ build_host() {
     mkdir -p "$H/bin" "$H/lib"
     cp "$DIST/lib/libreims_vgpu.so" "$H/lib/"
     cp "$DIST/bin/reims-vgpu-compile" "$H/bin/"
-    "$CXX_aarch64_linux_android" -std=c++17 -O2 -g -Wall -Wextra -Werror -Wno-unused-parameter \
+    local arch_flags="${IDROID_ARM64_FLAGS:--march=armv8.2-a+lse}"
+    "$CXX_aarch64_linux_android" -std=c++17 -O3 -flto=thin $arch_flags -Wall -Wextra -Werror -Wno-unused-parameter \
         -I "$wire_inc" -I "$DIST/include" -I "$kext_inc" \
         -I "$REPO/kernel" "$REPO/gpu/host/gpu-host.cpp" -o "$H/bin/gpu-host" \
         -L "$DIST/lib" -lreims_vgpu -lmediandk -lnativewindow -landroid -static-libstdc++ \
@@ -205,11 +207,12 @@ build_shim() {
     done
     # The shim, its one symbol exported (the C++ runtime it links stays its own), named
     # libvulkan.so.1: gpu-host.cpp (use_driver) says why.
-    "$CC_aarch64_linux_android" -std=c11 -O2 -Wall -Wextra -Werror -fPIC \
+    local arch_flags="${IDROID_ARM64_FLAGS:--march=armv8.2-a+lse}"
+    "$CC_aarch64_linux_android" -std=c11 -O3 -flto=thin $arch_flags -Wall -Wextra -Werror -fPIC \
         -I "$GPU_SRC/libadrenotools/include" -c "$REPO/gpu/host/vulkan_shim.c" -o "$A/vulkan_shim.o"
-    "$CC_aarch64_linux_android" -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-missing-field-initializers -fPIC \
+    "$CC_aarch64_linux_android" -std=gnu11 -O3 -flto=thin $arch_flags -Wall -Wextra -Werror -Wno-missing-field-initializers -fPIC \
         -c "$REPO/gpu/host/vulkan_adapt.c" -o "$A/vulkan_adapt.o"
-    "$CXX_aarch64_linux_android" -shared -o "$A/libidroid_vulkan.so" "$A/vulkan_shim.o" "$A/vulkan_adapt.o" \
+    "$CXX_aarch64_linux_android" -shared -flto=thin -o "$A/libidroid_vulkan.so" "$A/vulkan_shim.o" "$A/vulkan_adapt.o" \
         -Wl,-soname,libvulkan.so.1 -Wl,--version-script,"$REPO/gpu/host/vulkan_shim.map" \
         -Wl,--exclude-libs,ALL "$A/libadrenotools.a" "$A/lib/linkernsbypass/liblinkernsbypass.a" \
         -landroid -ldl -llog -static-libstdc++
@@ -223,7 +226,9 @@ build_shim() {
 build_driver() {
     local D=$GPU_OUT/driver
     build_shim
-    if [ -n "${TURNIP:-}" ]; then
+    if [ "${SKIP_TURNIP:-0}" = "1" ]; then
+        rm -f "$D/libvulkan_freedreno.so"
+    elif [ -n "${TURNIP:-}" ]; then
         if [ ! -s "${TURNIP_NOTICES:-}" ]; then
             echo "TURNIP=$TURNIP needs TURNIP_NOTICES=FILE: its Mesa, and the copyright notices and terms of what is built into it" >&2
             exit 1
@@ -242,7 +247,9 @@ build_driver() {
         rm -f "$D/libvulkan_panfrost.so"
     fi
     {
-        if [ -n "${TURNIP:-}" ]; then
+        if [ "${SKIP_TURNIP:-0}" = "1" ]; then
+            :
+        elif [ -n "${TURNIP:-}" ]; then
             echo "== Turnip (libvulkan_freedreno.so), built elsewhere"
             cat "$TURNIP_NOTICES"; echo
         else

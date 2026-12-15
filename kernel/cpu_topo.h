@@ -141,7 +141,7 @@ inline void init() {
   if (dir) {
     while (dirent* e = readdir(dir)) {
       if (strncmp(e->d_name, "policy", 6) != 0 || npol >= 16) continue;
-      char path[256], buf[256];
+      char path[320], buf[256];
       snprintf(path, sizeof path, "/sys/devices/system/cpu/cpufreq/%s/cpuinfo_max_freq",
                e->d_name);
       FILE* f = fopen(path, "r");
