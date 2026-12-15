@@ -1539,7 +1539,6 @@ struct Swap {
   std::vector<SwapEvent> waits, signals;
   uint64_t queued_ns = 0;  // when SwapEnd gave it, CLOCK_MONOTONIC: the host times the frame from it
   size_t queue_depth = 0;  // swaps waiting, including this one, sampled only for --log frames
-  size_t queue_depth = 0;  // swaps waiting, including this one, sampled only for --log frames
   bool blank = false;      // no swap: the panel is turned off, and shows no surface
   bool held = false;       // temporary IOSurface ref held across queue wait for eventless swaps
 };
