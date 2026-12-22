@@ -1,0 +1,271 @@
+name: Fast APK (PanVK)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: build-fast-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  RVG_COMMITTED_METALLIBS: 1
+  NDK_VERSION: 29.0.14206865
+  PANVK_TAG: v1.6.0
+  UPSTREAM_BETA_APK: https://github.com/tiann/iDroid/releases/download/beta/iDroid-beta.apk
+  UPSTREAM_V08_APK: https://github.com/tiann/iDroid/releases/download/v0.8/iDroid-v0.8.apk
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Toolchains
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          NDK="$ANDROID_HOME/ndk/$NDK_VERSION"
+          [ -d "$NDK" ] || yes | "$SDKMANAGER" "ndk;$NDK_VERSION" >/dev/null
+          test -d "$NDK"
+          echo "ANDROID_NDK=$NDK" >> "$GITHUB_ENV"
+          JAR="$ANDROID_HOME/platforms/android-37.0/android.jar"
+          [ -f "$JAR" ] || JAR="$ANDROID_HOME/platforms/android-37/android.jar"
+          if [ ! -f "$JAR" ]; then
+            yes | "$SDKMANAGER" "platforms;android-37.0" >/dev/null || yes | "$SDKMANAGER" "platforms;android-37" >/dev/null
+          fi
+          command -v ninja >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q ninja-build; }
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/fwprep/go.mod
+          cache-dependency-path: tools/fwprep/go.sum
+
+      - uses: actions/cache/restore@v6
+        id: gpu-dist
+        with:
+          path: build/gpu/dist
+          key: gpu-dist-lse-${{ env.NDK_VERSION }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/patches/metal2vulkan/**', 'gpu/env.sh', 'scripts/build-gpu.sh') }}
+
+      - uses: actions/cache/restore@v6
+        id: gpu
+        if: steps.gpu-dist.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            work/src/reims-vgpu
+            work/src/metal2vulkan
+          key: gpu-linux-lse-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/patches/metal2vulkan/**') }}
+          restore-keys: gpu-linux-lse-
+
+      - uses: actions/cache/restore@v6
+        id: panvk
+        with:
+          path: build/panvk
+          key: panvk-${{ env.PANVK_TAG }}-release-lse-lto-${{ env.NDK_VERSION }}-iam-renderstate
+
+      - uses: actions/cache/restore@v6
+        id: driver
+        with:
+          path: build/gpu/driver
+          key: driver-panvk-${{ env.PANVK_TAG }}-lse-lto-${{ env.NDK_VERSION }}-${{ hashFiles('gpu/sources.lock', 'scripts/build-gpu.sh', 'gpu/host/vulkan_shim.*', 'gpu/host/vulkan_adapt*', 'gpu/env.sh') }}
+
+      - name: GPU sources
+        if: steps.gpu-dist.outputs.cache-hit != 'true' || steps.driver.outputs.cache-hit != 'true'
+        env:
+          SOURCES: ${{ steps.driver.outputs.cache-hit == 'true' && 'reims-vgpu metal2vulkan' || 'reims-vgpu metal2vulkan libadrenotools' }}
+        run: |
+          IDX=work/src/reims-vgpu/.git/index
+          WAS=$(git -C work/src/reims-vgpu rev-parse -q --verify HEAD 2>/dev/null || true)
+          if [ -f "$IDX" ]; then touch -r "$IDX" "$RUNNER_TEMP/index-time"; fi
+          if scripts/gpu-sources.sh $SOURCES; then
+            if [ -f "$RUNNER_TEMP/index-time" ] && [ "$(git -C work/src/reims-vgpu rev-parse HEAD)" = "$WAS" ]; then
+              touch -r "$RUNNER_TEMP/index-time" "$IDX"
+            fi
+          else
+            find work/src/reims-vgpu work/src/metal2vulkan -mindepth 1 -maxdepth 1 ! -name target -exec rm -rf {} + 2>/dev/null || true
+            scripts/gpu-sources.sh $SOURCES
+          fi
+          if [ "${{ steps.gpu-dist.outputs.cache-hit }}" != "true" ]; then
+            cd work/src/reims-vgpu
+            rustup toolchain install
+            rustup target add aarch64-linux-android
+          fi
+
+      - name: ikernel (Release + LTO + ARMv8.2-a LSE)
+        run: scripts/build.sh
+
+      - name: Guest assets (upstream APK; v0.8 fallback)
+        run: |
+          APK="$RUNNER_TEMP/upstream.apk"
+          curl -fsSL -o "$APK" "$UPSTREAM_BETA_APK" || curl -fsSL -o "$APK" "$UPSTREAM_V08_APK"
+          mkdir -p "$RUNNER_TEMP/upstream-assets"
+          unzip -q "$APK" \
+            "assets/gpu/reims-graphics.bundle/*" \
+            "assets/camera/*" "assets/audio/*" "assets/daemons/*" "assets/share/*" \
+            -d "$RUNNER_TEMP/upstream-assets"
+          A="$RUNNER_TEMP/upstream-assets/assets"
+          test -f "$A/gpu/reims-graphics.bundle/wire-version-3"
+          rm -rf build/gpu/bundle build/camera build/guest-audio build/guest-installer build/guest-dns build/guest-location
+          mkdir -p build/gpu/bundle build/camera build/guest-audio build/guest-installer/share build/guest-dns build/guest-location
+          cp -R "$A/gpu/reims-graphics.bundle" build/gpu/bundle/
+          cp "$A/camera/ISP.mediacapture" build/camera/
+          cp -R "$A/audio/iDroidAudio.driver" build/guest-audio/
+          for f in idroid-installd idroid-map-snapshot.dylib idroid-sensors.dylib; do
+            if [ -f "$A/daemons/$f" ]; then cp "$A/daemons/$f" build/guest-installer/; fi
+          done
+          if [ -f "$A/daemons/idroid-dns" ]; then cp "$A/daemons/idroid-dns" build/guest-dns/; fi
+          if [ -f "$A/daemons/idroid-location" ]; then cp "$A/daemons/idroid-location" build/guest-location/; fi
+          cp -R "$A/share/Payload" build/guest-installer/share/
+          rm -rf "$APK" "$RUNNER_TEMP/upstream-assets"
+
+      - name: GPU library (reims-vgpu, ARMv8.2-a LSE)
+        if: steps.gpu-dist.outputs.cache-hit != 'true'
+        run: |
+          scripts/build-gpu.sh lib
+          STRIP=$(echo "$ANDROID_NDK"/toolchains/llvm/prebuilt/*/bin/llvm-strip)
+          "$STRIP" --strip-debug build/gpu/dist/lib/libreims_vgpu.so build/gpu/dist/bin/reims-vgpu-compile
+
+      - uses: actions/cache/save@v6
+        if: github.event_name != 'pull_request' && steps.gpu-dist.outputs.cache-hit != 'true'
+        with:
+          path: build/gpu/dist
+          key: ${{ steps.gpu-dist.outputs.cache-primary-key }}
+
+      - uses: actions/cache/save@v6
+        if: github.event_name != 'pull_request' && steps.gpu-dist.outputs.cache-hit != 'true' && steps.gpu.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            work/src/reims-vgpu
+            work/src/metal2vulkan
+          key: ${{ steps.gpu.outputs.cache-primary-key }}
+
+      - name: GPU host (gpu-host, ARMv8.2-a LSE + LTO)
+        run: scripts/build-gpu.sh host
+
+      - name: Patched PanVK v1.6.0 (Release + LTO + LSE)
+        if: steps.panvk.outputs.cache-hit != 'true' && steps.driver.outputs.cache-hit != 'true'
+        run: |
+          git clone --branch "$PANVK_TAG" --depth 1 https://github.com/JimVulkan/mali-panvk.git "$RUNNER_TEMP/mali-panvk"
+          python3 - "$RUNNER_TEMP/mali-panvk" <<'PY'
+          import sys
+          root = sys.argv[1]
+          p = f"{root}/src/panfrost/vulkan/panvk_vX_cmd_draw.c"
+          s = open(p).read()
+          old = "   if (dyn_gfx_state_dirty(cmdbuf, INPUT_ATTACHMENT_MAP))\n      prepare_iam_sysvals(cmdbuf, dirty_sysvals);"
+          new = "   if (dyn_gfx_state_dirty(cmdbuf, INPUT_ATTACHMENT_MAP) ||\n       gfx_state_dirty(cmdbuf, RENDER_STATE))\n      prepare_iam_sysvals(cmdbuf, dirty_sysvals);"
+          assert old in s, "target block not found"
+          open(p, "w").write(s.replace(old, new, 1))
+
+          b = f"{root}/build.sh"
+          bs = open(b).read()
+          bs = bs.replace(
+              "c = '$BIN/aarch64-linux-android31-clang'\ncpp = '$BIN/aarch64-linux-android31-clang++'",
+              "c = ['$BIN/aarch64-linux-android31-clang', '-march=armv8.2-a+lse', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables']\ncpp = ['$BIN/aarch64-linux-android31-clang++', '-march=armv8.2-a+lse', '-fno-exceptions', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables']",
+              1,
+          )
+          marker = "# --- stage 2:"
+          head, tail = bs.split(marker, 1)
+          assert "-Dbuildtype=debugoptimized -Db_ndebug=true" in tail
+          tail = tail.replace("-Dbuildtype=debugoptimized -Db_ndebug=true", "-Dbuildtype=release -Db_lto=true -Db_ndebug=true", 1)
+          open(b, "w").write(head + marker + tail)
+          PY
+          mkdir -p build/panvk
+          docker run --rm -v "$RUNNER_TEMP/mali-panvk:/w" -v "$ANDROID_NDK:/ndk:ro" -w /w \
+            debian:trixie bash -c '
+              set -e
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends build-essential ca-certificates git python3 \
+                python3-mako python3-yaml python3-packaging meson ninja-build pkgconf bison flex \
+                clang llvm llvm-19-dev libclang-19-dev libclang-cpp19-dev libclc-19-dev \
+                libllvmspirvlib-19-dev spirv-tools glslang-tools libdrm-dev libelf-dev \
+                libexpat1-dev libzstd-dev zlib1g-dev > /dev/null
+              git config --global --add safe.directory "*"
+              ./build.sh /ndk
+            '
+          cp -f "$RUNNER_TEMP/mali-panvk/build-android/libvulkan_panfrost.so" build/panvk/libvulkan_panfrost.so
+          cp -f "$RUNNER_TEMP/mali-panvk/android/NOTICE.txt" build/panvk/NOTICE.txt
+
+      - uses: actions/cache/save@v6
+        if: github.event_name != 'pull_request' && steps.panvk.outputs.cache-hit != 'true' && steps.driver.outputs.cache-hit != 'true'
+        with:
+          path: build/panvk
+          key: ${{ steps.panvk.outputs.cache-primary-key }}
+
+      - name: Vulkan shim & PanVK driver (no Turnip)
+        if: steps.driver.outputs.cache-hit != 'true'
+        env:
+          SKIP_TURNIP: '1'
+          PANVK: build/panvk/libvulkan_panfrost.so
+          PANVK_NOTICES: build/panvk/NOTICE.txt
+        run: scripts/build-gpu.sh driver
+
+      - uses: actions/cache/save@v6
+        if: github.event_name != 'pull_request' && steps.driver.outputs.cache-hit != 'true'
+        with:
+          path: build/gpu/driver
+          key: ${{ steps.driver.outputs.cache-primary-key }}
+
+      - name: fwprep (Go, arm64)
+        run: scripts/build-fwprep.sh android
+
+      - name: Signing key
+        id: key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          mkdir -p build
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 --decode > build/debug.keystore
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::no ANDROID_KEYSTORE secret: uploading the unsigned aligned APK"
+          fi
+
+      - name: APK
+        id: apk
+        run: |
+          export VERSION_CODE=$(( $(git rev-list --count HEAD) + 400 ))
+          export VERSION_NAME="0.9-panvk-$(git rev-parse --short HEAD)"
+          export MIN_VERSION_CODE=1138
+          scripts/build-apk.sh | tee build/apk.log
+          if grep -E '^build-apk.sh: no (Go|build/gpu)' build/apk.log; then exit 1; fi
+          echo "version=$(sed -n 's/^build-apk.sh: version \([^ ]*\) .*/\1/p' build/apk.log)" >> "$GITHUB_OUTPUT"
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          mkdir -p out
+          if [ "${{ steps.key.outputs.signed }}" = "true" ]; then
+            cp build/apk/idroid.apk out/idroid-fast-aligned.apk
+          else
+            cp build/apk/aligned.apk out/idroid-fast-aligned.apk
+          fi
+          "$BT/zipalign" -c -p 4 out/idroid-fast-aligned.apk
+          "$BT/aapt2" dump badging out/idroid-fast-aligned.apk | head -1
+          (cd out && sha256sum idroid-fast-aligned.apk | tee idroid-fast-aligned.apk.sha256)
+
+      - name: GPU driver & host tests
+        run: |
+          JAR="$ANDROID_HOME/platforms/android-37.0/android.jar"
+          [ -f "$JAR" ] || JAR="$ANDROID_HOME/platforms/android-37/android.jar"
+          CP="build/apk/classes:$JAR"
+          mkdir -p build/gpu-tests
+          javac --release 8 -Xlint:-options -cp "$CP" -d build/gpu-tests tests/android/GpuDriverTest.java
+          java -cp "build/gpu-tests:$CP" dev.idroid.panel.GpuDriverTest
+          for t in completionservicetest deferredanswerwaittest displayeventportstest framehinttest displayfencewaittest cputopotest; do
+            c++ -std=gnu++20 -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti -pthread \
+              -Igpu/host -Ikernel "tests/host/$t.cpp" -o "build/gpu-tests/$t"
+            "build/gpu-tests/$t"
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: idroid-fast-aligned
+          path: out/
+          if-no-files-found: error

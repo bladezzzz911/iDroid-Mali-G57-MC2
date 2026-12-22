@@ -27,13 +27,13 @@ jobs:
           bs = open(b).read()
           bs = bs.replace(
               "c = '$BIN/aarch64-linux-android31-clang'\ncpp = '$BIN/aarch64-linux-android31-clang++'",
-              "c = ['$BIN/aarch64-linux-android31-clang', '-march=armv8.2-a+lse']\ncpp = ['$BIN/aarch64-linux-android31-clang++', '-march=armv8.2-a+lse']",
+              "c = ['$BIN/aarch64-linux-android31-clang', '-march=armv8.2-a+lse', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables']\ncpp = ['$BIN/aarch64-linux-android31-clang++', '-march=armv8.2-a+lse', '-fno-exceptions', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables']",
               1,
           )
           marker = "# --- stage 2:"
           head, tail = bs.split(marker, 1)
           assert "-Dbuildtype=debugoptimized -Db_ndebug=true" in tail
-          tail = tail.replace("-Dbuildtype=debugoptimized -Db_ndebug=true", "-Dbuildtype=release -Db_ndebug=true", 1)
+          tail = tail.replace("-Dbuildtype=debugoptimized -Db_ndebug=true", "-Dbuildtype=release -Db_lto=true -Db_ndebug=true", 1)
           open(b, "w").write(head + marker + tail)
           PY
           docker run --rm -v "$PWD:/w" -v "$ANDROID_HOME/ndk/29.0.14206865:/ndk:ro" -w /w/mali-panvk \

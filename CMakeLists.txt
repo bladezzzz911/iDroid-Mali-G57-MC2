@@ -57,4 +57,5 @@ add_executable(ikernel
   kernel/kevent.cpp
 )
 target_include_directories(ikernel PRIVATE kernel)
-target_link_options(ikernel PRIVATE -static)
+target_compile_options(ikernel PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-O3> $<$<COMPILE_LANGUAGE:CXX>:-flto=thin>)
+target_link_options(ikernel PRIVATE -static -flto=thin)
