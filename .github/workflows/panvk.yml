@@ -33,7 +33,7 @@ jobs:
           marker = "# --- stage 2:"
           head, tail = bs.split(marker, 1)
           assert "-Dbuildtype=debugoptimized -Db_ndebug=true" in tail
-          tail = tail.replace("-Dbuildtype=debugoptimized -Db_ndebug=true", "-Dbuildtype=release -Db_lto=true -Db_ndebug=true", 1)
+          tail = tail.replace("-Dbuildtype=debugoptimized -Db_ndebug=true", "-Dbuildtype=release -Db_ndebug=true", 1)
           open(b, "w").write(head + marker + tail)
           PY
           docker run --rm -v "$PWD:/w" -v "$ANDROID_HOME/ndk/29.0.14206865:/ndk:ro" -w /w/mali-panvk \

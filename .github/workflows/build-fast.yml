@@ -67,13 +67,13 @@ jobs:
         id: panvk
         with:
           path: build/panvk
-          key: panvk-${{ env.PANVK_TAG }}-release-lse-lto-${{ env.NDK_VERSION }}-iam-renderstate
+          key: panvk-${{ env.PANVK_TAG }}-release-lse-nounwind-${{ env.NDK_VERSION }}-iam-renderstate
 
       - uses: actions/cache/restore@v6
         id: driver
         with:
           path: build/gpu/driver
-          key: driver-panvk-${{ env.PANVK_TAG }}-lse-lto-${{ env.NDK_VERSION }}-${{ hashFiles('gpu/sources.lock', 'scripts/build-gpu.sh', 'gpu/host/vulkan_shim.*', 'gpu/host/vulkan_adapt*', 'gpu/env.sh') }}
+          key: driver-panvk-${{ env.PANVK_TAG }}-lse-nounwind-${{ env.NDK_VERSION }}-${{ hashFiles('gpu/sources.lock', 'scripts/build-gpu.sh', 'gpu/host/vulkan_shim.*', 'gpu/host/vulkan_adapt*', 'gpu/env.sh') }}
 
       - name: GPU sources
         if: steps.gpu-dist.outputs.cache-hit != 'true' || steps.driver.outputs.cache-hit != 'true'
@@ -150,7 +150,7 @@ jobs:
       - name: GPU host (gpu-host, ARMv8.2-a LSE + LTO)
         run: scripts/build-gpu.sh host
 
-      - name: Patched PanVK v1.6.0 (Release + LTO + LSE)
+      - name: Patched PanVK v1.6.0 (Release + LSE)
         if: steps.panvk.outputs.cache-hit != 'true' && steps.driver.outputs.cache-hit != 'true'
         run: |
           git clone --branch "$PANVK_TAG" --depth 1 https://github.com/JimVulkan/mali-panvk.git "$RUNNER_TEMP/mali-panvk"
@@ -174,7 +174,7 @@ jobs:
           marker = "# --- stage 2:"
           head, tail = bs.split(marker, 1)
           assert "-Dbuildtype=debugoptimized -Db_ndebug=true" in tail
-          tail = tail.replace("-Dbuildtype=debugoptimized -Db_ndebug=true", "-Dbuildtype=release -Db_lto=true -Db_ndebug=true", 1)
+          tail = tail.replace("-Dbuildtype=debugoptimized -Db_ndebug=true", "-Dbuildtype=release -Db_ndebug=true", 1)
           open(b, "w").write(head + marker + tail)
           PY
           mkdir -p build/panvk
